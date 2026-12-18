@@ -1,0 +1,660 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Malzeme – Depo Eşleştirme</title>
+<style>
+  :root {
+    --bg: #f3f4f6;
+    --card: #ffffff;
+    --line: #dde1e7;
+    --text: #1b2330;
+    --muted: #667080;
+    --accent: #2b5fcf;
+    --accent-soft: #e7eefc;
+    --warn: #a14a05;
+    --warn-bg: #fff4e0;
+    --warn-line: #f0c27a;
+    --ok: #1f7a4d;
+    --radius: 10px;
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+    padding-bottom: calc(76px + env(safe-area-inset-bottom));
+  }
+  body.is-dragging { user-select: none; -webkit-user-select: none; cursor: grabbing; }
+  button, input, textarea { font: inherit; color: inherit; }
+
+  header.top {
+    max-width: 1200px; margin: 0 auto; padding: 18px 16px 6px;
+  }
+  header.top h1 { margin: 0 0 4px; font-size: 20px; }
+  header.top p { margin: 0; color: var(--muted); font-size: 14px; }
+
+  main {
+    max-width: 1200px; margin: 0 auto; padding: 10px 16px 16px;
+    display: grid; gap: 16px;
+    grid-template-columns: 300px minmax(0, 1fr);
+    align-items: start;
+  }
+  h2 {
+    margin: 0 0 10px; font-size: 13px; font-weight: 600;
+    text-transform: uppercase; letter-spacing: .05em; color: var(--muted);
+    display: flex; justify-content: space-between; align-items: baseline; gap: 8px;
+  }
+  h2 small { font-weight: 500; text-transform: none; letter-spacing: 0; }
+
+  /* Sol: malzemeler */
+  .materials {
+    position: sticky; top: 12px;
+    background: var(--card); border: 1px solid var(--line); border-radius: var(--radius);
+    padding: 14px;
+    max-height: calc(100vh - 110px); overflow: auto;
+  }
+  .materials.over { border-color: var(--accent); background: var(--accent-soft); }
+  .mat-list { display: flex; flex-wrap: wrap; gap: 8px; min-height: 40px; }
+  .all-done { color: var(--ok); font-size: 14px; padding: 6px 0; }
+
+  .chip {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 8px 12px; min-height: 38px;
+    background: #fff; border: 1px solid #c9d0da; border-radius: 8px;
+    cursor: grab; user-select: none; -webkit-user-select: none;
+    -webkit-touch-callout: none; touch-action: manipulation;
+    box-shadow: 0 1px 0 rgba(0,0,0,.04);
+    font-weight: 500; font-size: 14px;
+  }
+  .chip::before { content: "⠿"; color: #a7afbb; font-size: 13px; }
+  .chip:hover { border-color: var(--accent); }
+  .chip.selected { border-color: var(--accent); background: var(--accent-soft); box-shadow: 0 0 0 2px var(--accent); }
+  .chip.dragging { opacity: .35; }
+  .chip .x {
+    border: 0; background: none; padding: 0 2px; margin-right: -4px;
+    color: var(--muted); font-size: 18px; line-height: 1; cursor: pointer;
+    min-width: 26px; min-height: 26px;
+  }
+  .chip .x:hover { color: #c0392b; }
+  .ghost {
+    position: fixed; left: 0; top: 0; z-index: 1000; pointer-events: none; margin: 0;
+    box-shadow: 0 8px 22px rgba(0,0,0,.22); border-color: var(--accent); opacity: .95;
+  }
+
+  /* Sağ: depolar */
+  .depots {
+    display: grid; gap: 12px;
+    grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  }
+  .box {
+    background: var(--card); border: 1.5px dashed #bcc4cf; border-radius: var(--radius);
+    padding: 12px; min-height: 130px;
+    display: flex; flex-direction: column; gap: 8px;
+    transition: background .12s, border-color .12s;
+  }
+  .box.filled { border-style: solid; border-color: var(--line); }
+  .box.over { border-color: var(--accent); border-style: solid; background: var(--accent-soft); }
+  body.has-selection .box, body.has-selection .materials { cursor: pointer; }
+  .box.none { background: #f8f8f9; }
+  .box.needs-note { border-color: var(--warn-line); border-style: solid; background: var(--warn-bg); }
+  .box-head { display: flex; align-items: center; gap: 8px; }
+  .box-head strong { flex: 1; font-size: 15px; overflow-wrap: anywhere; }
+  .badge { font-size: 11px; padding: 1px 6px; border-radius: 99px; background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+  .count { color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+  .del { border: 0; background: none; color: var(--muted); cursor: pointer; font-size: 13px; padding: 4px; text-decoration: underline; }
+  .box-items { display: flex; flex-wrap: wrap; gap: 6px; }
+  .box .hint { color: var(--muted); font-size: 13px; }
+  .box textarea {
+    width: 100%; min-height: 58px; resize: vertical;
+    border: 1px solid var(--line); border-radius: 8px; padding: 8px; background: #fff;
+    font-size: 16px; /* iOS yakınlaştırmasını önler */
+  }
+  .box.needs-note textarea { border-color: var(--warn); }
+  textarea:focus, input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+  .add-tile {
+    border: 1.5px dashed #bcc4cf; border-radius: var(--radius); min-height: 130px;
+    display: flex; align-items: center; justify-content: center; padding: 12px;
+  }
+  .add-tile form { width: 100%; display: flex; flex-direction: column; gap: 8px; }
+  .add-tile input { width: 100%; padding: 10px; border: 1px solid var(--line); border-radius: 8px; font-size: 16px; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; }
+
+  .btn {
+    border: 1px solid #c9d0da; background: #fff; border-radius: 8px;
+    padding: 10px 14px; min-height: 42px; cursor: pointer; font-weight: 600;
+  }
+  .btn:hover { border-color: var(--accent); }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .btn.dashed { border-style: dashed; color: var(--accent); width: 100%; height: 100%; min-height: 100px; }
+
+  .alert {
+    background: var(--warn-bg); border: 1px solid var(--warn-line); color: var(--warn);
+    border-radius: var(--radius); padding: 12px 14px; margin-bottom: 12px; font-weight: 600;
+  }
+  .alert ul { margin: 0; padding-left: 18px; }
+  .alert[hidden] { display: none; }
+
+  /* Alt çubuk */
+  .bar {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 50;
+    background: rgba(255,255,255,.96); border-top: 1px solid var(--line);
+    padding: 10px 16px calc(10px + env(safe-area-inset-bottom));
+  }
+  .bar-in { max-width: 1200px; margin: 0 auto; display: flex; align-items: center; gap: 10px; }
+  .progress { flex: 1; font-size: 14px; color: var(--muted); min-width: 0; }
+  .progress b { color: var(--text); }
+  .sel-hint { color: var(--accent); font-weight: 600; }
+
+  /* Sonuç */
+  .overlay {
+    position: fixed; inset: 0; z-index: 100; background: rgba(20,26,36,.5);
+    display: flex; align-items: center; justify-content: center; padding: 14px;
+  }
+  .overlay[hidden] { display: none; }
+  .sheet {
+    background: #fff; border-radius: 14px; width: 100%; max-width: 620px;
+    max-height: 92vh; display: flex; flex-direction: column; padding: 18px; gap: 12px;
+  }
+  .sheet h3 { margin: 0; font-size: 18px; }
+  .sheet p { margin: 0; color: var(--muted); font-size: 14px; }
+  .sheet pre {
+    margin: 0; flex: 1; overflow: auto; background: var(--bg); border: 1px solid var(--line);
+    border-radius: 8px; padding: 12px; white-space: pre-wrap; overflow-wrap: anywhere;
+    font: 13px/1.5 ui-monospace, Consolas, Menlo, monospace;
+  }
+
+  /* Mobil */
+  @media (max-width: 800px) {
+    header.top { padding-top: 12px; }
+    header.top h1 { font-size: 18px; }
+    main { grid-template-columns: minmax(0, 1fr); gap: 12px; padding: 8px 10px 12px; }
+    .materials {
+      top: 0; z-index: 20; max-height: 36vh; padding: 10px 12px;
+      border-radius: 0 0 var(--radius) var(--radius); margin: 0 -10px;
+      border-left: 0; border-right: 0; box-shadow: 0 4px 10px rgba(0,0,0,.08);
+    }
+    .depots { grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 10px; }
+    .box, .add-tile { min-height: 110px; padding: 10px; }
+    .chip { padding: 7px 10px; }
+    .bar { padding-left: 10px; padding-right: 10px; }
+    .btn { padding: 10px 12px; }
+  }
+  @media (max-width: 380px) {
+    .depots { grid-template-columns: minmax(0, 1fr); }
+  }
+</style>
+</head>
+<body>
+
+<header class="top">
+  <h1>Malzeme – Depo Eşleştirme</h1>
+  <p>Stok tiplerini ait oldukları depo kutucuğuna sürükleyip bırakın. Telefonda: malzemeye basılı tutup sürükleyin ya da önce malzemeye, sonra depoya dokunun.</p>
+</header>
+
+<main>
+  <section class="materials" id="materials" data-drop="">
+    <h2>Stok tipleri <small id="matCount"></small></h2>
+    <div class="mat-list" id="matList"></div>
+  </section>
+
+  <section>
+    <div class="alert" id="alert" hidden></div>
+    <h2>Depo sınıfları</h2>
+    <div class="depots" id="depots"></div>
+  </section>
+</main>
+
+<div class="bar">
+  <div class="bar-in">
+    <div class="progress" id="progress"></div>
+    <button class="btn" id="resetBtn" type="button">Sıfırla</button>
+    <button class="btn primary" id="finishBtn" type="button">Tamamla</button>
+  </div>
+</div>
+
+<div class="overlay" id="overlay" hidden>
+  <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="resTitle">
+    <h3 id="resTitle">Sınıflandırma tamamlandı</h3>
+    <p>Aşağıdaki sonucu kopyalayıp ya da paylaşarak gönderin.</p>
+    <pre id="resultText"></pre>
+    <div class="row">
+      <button class="btn primary" id="copyBtn" type="button">Kopyala</button>
+      <button class="btn" id="shareBtn" type="button" hidden>Paylaş</button>
+      <button class="btn" id="waBtn" type="button">WhatsApp ile gönder</button>
+      <button class="btn" id="backBtn" type="button">Düzenlemeye dön</button>
+    </div>
+  </div>
+</div>
+
+<script>
+(function () {
+  'use strict';
+
+  var MATERIALS = [
+    'Ambalaj', 'Boya dipers', 'Boya masterbatch', 'Boya metal kompleks', 'Boya reaktif',
+    'Etiket', 'Hammadde', 'Hurda', 'Kimyasallar', 'Mamuller', 'Masura', 'MB', 'Mono', 'POY',
+    'Yardımcı malzeme', 'Elektrik', 'Hidrolik', 'Hırdavat', 'Kırtasiye',
+    'Makine yedek parça', 'Mutfak', 'Temizlik malzeme'
+  ];
+  var DEPOTS = [
+    'Ara depo', 'Boyahane', 'Hammadde depo', 'Hurda depo', 'Mamul depo',
+    'Resmi depo', 'Sarf malzemesi depo', 'Sevk depo', 'Texture depo'
+  ];
+  var NONE_ID = 'yok';
+  var KEY = 'depo-eslestirme-v1';
+  var EMPTY_WARNING = 'Boş bırakılan kutucukların kullanım amaçları kutucuğun içerisine yazılmalı';
+
+  var state = load() || fresh();
+  var selected = null;      // dokunarak seçilen malzeme
+  var adding = false;       // yeni depo formu açık mı
+  var flagged = {};         // uyarı verilen boş kutucuklar
+
+  function fresh() {
+    var s = { depots: [], assign: {}, seq: 1 };
+    DEPOTS.forEach(function (n, i) { s.depots.push({ id: 'd' + i, name: n, custom: false, note: '' }); });
+    MATERIALS.forEach(function (m) { s.assign[m] = null; });
+    return s;
+  }
+  function load() {
+    try {
+      var s = JSON.parse(localStorage.getItem(KEY));
+      if (!s || !Array.isArray(s.depots) || !s.assign) return null;
+      MATERIALS.forEach(function (m) { if (!(m in s.assign)) s.assign[m] = null; });
+      return s;
+    } catch (e) { return null; }
+  }
+  function save() {
+    try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {}
+  }
+
+  function $(id) { return document.getElementById(id); }
+  function el(tag, cls, text) {
+    var n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (text != null) n.textContent = text;
+    return n;
+  }
+  function itemsOf(id) {
+    return MATERIALS.filter(function (m) { return state.assign[m] === id; });
+  }
+
+  function chip(mat, removable) {
+    var c = el('div', 'chip' + (mat === selected ? ' selected' : ''));
+    c.dataset.mat = mat;
+    c.appendChild(el('span', null, mat));
+    if (removable) {
+      var x = el('button', 'x', '×');
+      x.type = 'button';
+      x.title = 'Listeye geri al';
+      x.setAttribute('aria-label', mat + ' – listeye geri al');
+      c.appendChild(x);
+    }
+    return c;
+  }
+
+  function box(id, name, opts) {
+    var items = itemsOf(id);
+    var b = el('div', 'box' + (items.length ? ' filled' : '') + (opts.none ? ' none' : '') + (flagged[id] ? ' needs-note' : ''));
+    b.dataset.drop = id;
+    var head = el('div', 'box-head');
+    head.appendChild(el('strong', null, name));
+    if (opts.custom) head.appendChild(el('span', 'badge', 'yeni'));
+    head.appendChild(el('span', 'count', String(items.length)));
+    if (opts.custom) {
+      var d = el('button', 'del', 'sil');
+      d.type = 'button';
+      d.dataset.del = id;
+      head.appendChild(d);
+    }
+    b.appendChild(head);
+
+    if (items.length) {
+      var wrap = el('div', 'box-items');
+      items.forEach(function (m) { wrap.appendChild(chip(m, true)); });
+      b.appendChild(wrap);
+    } else if (opts.none) {
+      b.appendChild(el('div', 'hint', 'Depoya girmesi gerekmeyen malzemeleri buraya bırakın.'));
+    } else {
+      b.appendChild(el('div', 'hint', 'Malzemeyi buraya bırakın. Boş kalacaksa kullanım amacını yazın:'));
+      var t = el('textarea');
+      t.placeholder = 'Bu depo ne için kullanılıyor?';
+      t.value = opts.note || '';
+      t.dataset.note = id;
+      t.setAttribute('aria-label', name + ' kullanım amacı');
+      b.appendChild(t);
+    }
+    return b;
+  }
+
+  function render() {
+    var list = $('matList');
+    list.textContent = '';
+    var free = itemsOf(null);
+    if (free.length) free.forEach(function (m) { list.appendChild(chip(m, false)); });
+    else list.appendChild(el('div', 'all-done', '✓ Tüm malzemeler yerleştirildi.'));
+    $('matCount').textContent = free.length + ' kaldı';
+
+    var wrap = $('depots');
+    wrap.textContent = '';
+    state.depots.forEach(function (d) {
+      wrap.appendChild(box(d.id, d.name, { custom: d.custom, note: d.note }));
+    });
+    wrap.appendChild(box(NONE_ID, 'Depoya gerek yok', { none: true }));
+
+    var tile = el('div', 'add-tile');
+    if (adding) {
+      var f = el('form');
+      f.id = 'addForm';
+      var inp = el('input');
+      inp.id = 'addInput';
+      inp.placeholder = 'Yeni depo sınıfının adı';
+      inp.maxLength = 60;
+      inp.autocomplete = 'off';
+      var r = el('div', 'row');
+      var ok = el('button', 'btn primary', 'Ekle'); ok.type = 'submit';
+      var no = el('button', 'btn', 'Vazgeç'); no.type = 'button'; no.id = 'addCancel';
+      r.appendChild(ok); r.appendChild(no);
+      f.appendChild(inp); f.appendChild(r);
+      tile.appendChild(f);
+    } else {
+      var a = el('button', 'btn dashed', '+ Yeni depo sınıfı oluştur');
+      a.type = 'button'; a.id = 'addBtn';
+      tile.appendChild(a);
+    }
+    wrap.appendChild(tile);
+
+    updateBar();
+  }
+
+  function updateBar() {
+    var done = MATERIALS.length - itemsOf(null).length;
+    var p = $('progress');
+    p.textContent = '';
+    if (selected) {
+      p.appendChild(el('span', 'sel-hint', '“' + selected + '” seçildi — gideceği kutucuğa dokunun'));
+    } else {
+      p.appendChild(el('b', null, done + ' / ' + MATERIALS.length));
+      p.appendChild(document.createTextNode(' malzeme yerleştirildi'));
+    }
+    document.body.classList.toggle('has-selection', !!selected);
+  }
+
+  function setSelected(mat) {
+    selected = mat;
+    document.querySelectorAll('.chip').forEach(function (c) {
+      c.classList.toggle('selected', c.dataset.mat === selected);
+    });
+    updateBar();
+  }
+
+  function assign(mat, id) {
+    state.assign[mat] = id || null;
+    if (id) delete flagged[id];
+    selected = null;
+    save();
+    render();
+  }
+
+  /* ---------- Sürükle-bırak (fare + dokunmatik) ---------- */
+  var drag = null, pend = null, tpend = null, suppressClick = 0;
+
+  function startDrag(src, x, y) {
+    var r = src.getBoundingClientRect();
+    var g = src.cloneNode(true);
+    g.classList.remove('selected');
+    g.classList.add('ghost');
+    g.style.width = r.width + 'px';
+    document.body.appendChild(g);
+    drag = { mat: src.dataset.mat, src: src, ghost: g, ox: x - r.left, oy: y - r.top, x: x, y: y, target: null };
+    src.classList.add('dragging');
+    document.body.classList.add('is-dragging');
+    moveDrag(x, y);
+    requestAnimationFrame(tick);
+  }
+  function moveDrag(x, y) {
+    drag.x = x; drag.y = y;
+    drag.ghost.style.transform = 'translate(' + (x - drag.ox) + 'px,' + (y - drag.oy) + 'px)';
+    var t = document.elementFromPoint(x, y);
+    var z = t && t.closest ? t.closest('[data-drop]') : null;
+    if (z !== drag.target) {
+      if (drag.target) drag.target.classList.remove('over');
+      if (z) z.classList.add('over');
+      drag.target = z;
+    }
+  }
+  function tick() {
+    if (!drag) return;
+    var h = window.innerHeight;
+    if (drag.y < 50) window.scrollBy(0, -12);
+    else if (drag.y > h - 110) window.scrollBy(0, 12);
+    moveDrag(drag.x, drag.y);
+    requestAnimationFrame(tick);
+  }
+  function endDrag(commit) {
+    if (!drag) return;
+    var d = drag; drag = null;
+    d.ghost.remove();
+    d.src.classList.remove('dragging');
+    if (d.target) d.target.classList.remove('over');
+    document.body.classList.remove('is-dragging');
+    suppressClick = Date.now() + 400;
+    if (commit && d.target) assign(d.mat, d.target.dataset.drop);
+  }
+  function chipFrom(e) {
+    var t = e.target;
+    if (!t.closest || t.closest('.x')) return null;
+    return t.closest('.chip');
+  }
+
+  // Fare / kalem
+  document.addEventListener('pointerdown', function (e) {
+    if (e.pointerType === 'touch' || e.button !== 0) return;
+    var c = chipFrom(e);
+    if (c) pend = { c: c, x: e.clientX, y: e.clientY };
+  });
+  document.addEventListener('pointermove', function (e) {
+    if (e.pointerType === 'touch') return;
+    if (drag) { moveDrag(e.clientX, e.clientY); return; }
+    if (pend && Math.abs(e.clientX - pend.x) + Math.abs(e.clientY - pend.y) > 5) {
+      var c = pend.c; pend = null;
+      startDrag(c, e.clientX, e.clientY);
+    }
+  });
+  document.addEventListener('pointerup', function (e) {
+    if (e.pointerType === 'touch') return;
+    pend = null;
+    if (drag) endDrag(true);
+  });
+
+  // Dokunmatik: basılı tut, sonra sürükle (kısa dokunuş = seç)
+  document.addEventListener('touchstart', function (e) {
+    if (e.touches.length !== 1 || drag) return;
+    var c = chipFrom(e);
+    if (!c) return;
+    var t = e.touches[0], x = t.clientX, y = t.clientY;
+    tpend = { x: x, y: y, timer: setTimeout(function () {
+      tpend = null;
+      if (!c.isConnected) return;
+      startDrag(c, x, y);
+      if (navigator.vibrate) { try { navigator.vibrate(12); } catch (err) {} }
+    }, 200) };
+  }, { passive: true });
+  document.addEventListener('touchmove', function (e) {
+    var t = e.touches[0];
+    if (drag) { e.preventDefault(); moveDrag(t.clientX, t.clientY); return; }
+    if (tpend && Math.abs(t.clientX - tpend.x) + Math.abs(t.clientY - tpend.y) > 10) {
+      clearTimeout(tpend.timer); tpend = null;
+    }
+  }, { passive: false });
+  document.addEventListener('touchend', function (e) {
+    if (tpend) { clearTimeout(tpend.timer); tpend = null; }
+    if (drag) { e.preventDefault(); endDrag(true); }
+  }, { passive: false });
+  document.addEventListener('touchcancel', function () {
+    if (tpend) { clearTimeout(tpend.timer); tpend = null; }
+    endDrag(false);
+  });
+  document.addEventListener('contextmenu', function (e) {
+    if (e.target.closest && e.target.closest('.chip')) e.preventDefault();
+  });
+
+  /* ---------- Tıklamalar ---------- */
+  document.addEventListener('click', function (e) {
+    if (Date.now() < suppressClick) return;
+    var t = e.target;
+    if (!t.closest) return;
+
+    var x = t.closest('.x');
+    if (x) { assign(x.closest('.chip').dataset.mat, null); return; }
+
+    var c = t.closest('.chip');
+    if (c) { setSelected(selected === c.dataset.mat ? null : c.dataset.mat); return; }
+
+    var del = t.closest('[data-del]');
+    if (del) { removeDepot(del.dataset.del); return; }
+
+    if (t.closest('#addBtn')) {
+      adding = true; render();
+      var i = $('addInput'); if (i) i.focus();
+      return;
+    }
+    if (t.closest('#addCancel')) { adding = false; render(); return; }
+    if (t.closest('button, input, .overlay, .bar')) return;
+
+    var zone = t.closest('[data-drop]');
+    if (zone && selected) { assign(selected, zone.dataset.drop); return; }
+    if (!zone && selected && !t.closest('textarea')) setSelected(null);
+  });
+
+  document.addEventListener('submit', function (e) {
+    if (e.target.id !== 'addForm') return;
+    e.preventDefault();
+    var inp = $('addInput');
+    var name = inp.value.trim().replace(/\s+/g, ' ');
+    if (!name) { inp.focus(); return; }
+    var lower = name.toLocaleLowerCase('tr');
+    var exists = lower === 'depoya gerek yok' || state.depots.some(function (d) {
+      return d.name.toLocaleLowerCase('tr') === lower;
+    });
+    if (exists) { alert('Bu isimde bir depo sınıfı zaten var.'); inp.focus(); return; }
+    state.depots.push({ id: 'c' + (state.seq++), name: name, custom: true, note: '' });
+    adding = false;
+    save(); render();
+  });
+
+  document.addEventListener('input', function (e) {
+    var id = e.target.dataset && e.target.dataset.note;
+    if (!id) return;
+    var d = state.depots.filter(function (x) { return x.id === id; })[0];
+    if (!d) return;
+    d.note = e.target.value;
+    if (d.note.trim() && flagged[id]) {
+      delete flagged[id];
+      e.target.closest('.box').classList.remove('needs-note');
+    }
+    save();
+  });
+
+  function removeDepot(id) {
+    var d = state.depots.filter(function (x) { return x.id === id; })[0];
+    if (!d) return;
+    var n = itemsOf(id).length;
+    if (n && !confirm('“' + d.name + '” silinsin mi? İçindeki ' + n + ' malzeme listeye geri dönecek.')) return;
+    MATERIALS.forEach(function (m) { if (state.assign[m] === id) state.assign[m] = null; });
+    state.depots = state.depots.filter(function (x) { return x.id !== id; });
+    delete flagged[id];
+    save(); render();
+  }
+
+  /* ---------- Tamamla / sonuç ---------- */
+  function showAlert(lines) {
+    var a = $('alert');
+    a.textContent = '';
+    if (!lines.length) { a.hidden = true; return; }
+    if (lines.length === 1) a.textContent = lines[0];
+    else {
+      var ul = el('ul');
+      lines.forEach(function (l) { ul.appendChild(el('li', null, l)); });
+      a.appendChild(ul);
+    }
+    a.hidden = false;
+  }
+
+  function buildResult() {
+    var d = new Date();
+    var out = ['MALZEME – DEPO SINIFLANDIRMASI (' + d.toLocaleDateString('tr-TR') + ')', ''];
+    state.depots.forEach(function (dep) {
+      var items = itemsOf(dep.id);
+      var title = dep.name + (dep.custom ? ' (yeni eklendi)' : '');
+      if (items.length) out.push('▪ ' + title + ': ' + items.join(', '));
+      else out.push('▪ ' + title + ': (boş) — Kullanım amacı: ' + dep.note.trim());
+    });
+    var none = itemsOf(NONE_ID);
+    out.push('');
+    out.push('▪ Depoya gerek yok: ' + (none.length ? none.join(', ') : '—'));
+    return out.join('\n');
+  }
+
+  $('finishBtn').addEventListener('click', function () {
+    setSelected(null);
+    var lines = [];
+    var free = itemsOf(null);
+    flagged = {};
+    state.depots.forEach(function (d) {
+      if (!itemsOf(d.id).length && !d.note.trim()) flagged[d.id] = true;
+    });
+    var nFlag = Object.keys(flagged).length;
+    if (nFlag) lines.push(EMPTY_WARNING + ' (' + nFlag + ' kutucuk).');
+    if (free.length) lines.push(free.length + ' malzeme henüz bir kutucuğa yerleştirilmedi: ' + free.join(', ') + '.');
+    render();
+    showAlert(lines);
+    if (lines.length) {
+      var target = nFlag ? document.querySelector('.box.needs-note') : $('alert');
+      if (target && target.scrollIntoView) target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      return;
+    }
+    $('resultText').textContent = buildResult();
+    $('shareBtn').hidden = !navigator.share;
+    $('overlay').hidden = false;
+  });
+
+  $('backBtn').addEventListener('click', function () { $('overlay').hidden = true; });
+
+  $('copyBtn').addEventListener('click', function () {
+    var text = $('resultText').textContent, btn = this;
+    function ok() { btn.textContent = 'Kopyalandı ✓'; setTimeout(function () { btn.textContent = 'Kopyala'; }, 1800); }
+    function fallback() {
+      var ta = el('textarea');
+      ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
+      document.body.appendChild(ta); ta.select();
+      try { document.execCommand('copy'); ok(); } catch (e) { alert('Kopyalanamadı, metni elle seçip kopyalayın.'); }
+      ta.remove();
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(ok, fallback);
+    else fallback();
+  });
+
+  $('shareBtn').addEventListener('click', function () {
+    navigator.share({ title: 'Malzeme – Depo Sınıflandırması', text: $('resultText').textContent }).catch(function () {});
+  });
+
+  $('waBtn').addEventListener('click', function () {
+    window.open('https://wa.me/?text=' + encodeURIComponent($('resultText').textContent), '_blank', 'noopener');
+  });
+
+  $('resetBtn').addEventListener('click', function () {
+    if (!confirm('Tüm eşleştirmeler ve eklenen depolar silinsin mi?')) return;
+    state = fresh(); selected = null; adding = false; flagged = {};
+    save(); render(); showAlert([]);
+  });
+
+  render();
+})();
+</script>
+</body>
+</html>
